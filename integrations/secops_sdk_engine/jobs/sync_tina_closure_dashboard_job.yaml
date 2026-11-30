@@ -1,0 +1,45 @@
+creator: Christopher Martin
+description: Audits closed SOAR cases to measure Gemini TINA investigation coverage (alert and case level) and verdict agreement against final case closure reasons, emits structured UDM audit events (TINA_CASE_CLOSURE_AUDIT) with incremental watermarking, and refreshes the TINA Coverage & Case Closure Accuracy Native Dashboard.
+integration: SecOpsSDKEngine
+name: Sync TINA Case Closure Dashboard Job
+parameters:
+  - default_value: 'TINA Coverage & Case Closure Accuracy'
+    description: Display name for the Google SecOps Native Dashboard.
+    is_mandatory: false
+    name: Dashboard Title
+    type: string
+  - default_value: ''
+    description: Optional existing Chronicle Native Dashboard ID to update in-place. Leave blank to auto-discover by title or create a new dashboard.
+    is_mandatory: false
+    name: Dashboard ID
+    type: string
+  - default_value: '72'
+    description: Lookback window in hours for closed SOAR cases included in the audit report.
+    is_mandatory: false
+    name: Lookback Hours
+    type: string
+  - default_value: 'Cymbal,Cymbal Fintech,Cymbal Bank,Cymbal Group HQ,Cymbal Labs'
+    description: Comma-separated SOAR environments to audit (use '*' for all environments).
+    is_mandatory: false
+    name: Environments
+    type: string
+  - default_value: '100'
+    description: Maximum number of closed cases to inspect per job run.
+    is_mandatory: false
+    name: Max Cases
+    type: string
+  - default_value: 'true'
+    description: Whether to emit structured UDM audit events (product_event_type = TINA_CASE_CLOSURE_AUDIT) for newly closed cases.
+    is_mandatory: false
+    name: Emit UDM Audit Events
+    type: boolean
+  - default_value: 'cymbal-ops'
+    description: Chronicle UDM namespace assigned to emitted TINA audit events.
+    is_mandatory: false
+    name: UDM Namespace
+    type: string
+  - default_value: 'true'
+    description: Whether to create or update the Native SecOps Dashboard tiles.
+    is_mandatory: false
+    name: Sync Native Dashboard
+    type: boolean

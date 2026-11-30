@@ -1,3 +1,12 @@
+- description: "Added Sync TINA Case Closure Dashboard Job (SyncTinaClosureDashboardWorkflow) to audit alert-level and case-level Gemini TINA investigation coverage and verdict agreement against final CASE_CLOSED reasons, emit structured UDM audit events (TINA_CASE_CLOSURE_AUDIT) with incremental watermarking, and maintain the TINA Coverage & Case Closure Accuracy Native Dashboard."
+  version: 7.6
+  item_name: "SecOpsSDKEngine"
+  item_type: "Integration"
+  new: true
+  deprecated: false
+  regressive: false
+  removed: false
+  publish_time: "2026-11-30"
 - description: "Upgraded Case Kill-Chain Swimlane (kill_chain_swimlane_view.html & BuildKillChainTimelineWorkflow) with 3-way Y-axis mode switching (Kill-Chain Stage default, Detection Pipeline, Affected Entity), piecewise UTC time axis with dwell-time break corridors, interactive Nx burst cluster badges with inspector stepper, tier-specific vector glyphs, reconciled stage counts, and refined MITRE ATT&CK heuristic precedence plus identity canonicalization."
   version: 7.5
   item_name: "SecOpsSDKEngine"

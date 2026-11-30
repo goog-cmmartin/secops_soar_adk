@@ -1,6 +1,6 @@
 [project]
 name = "soar-integration-secops-sdk-engine"
-version = "7.5"
+version = "7.6"
 description = "SecOps SDK Engine Integration for Google SecOps SOAR"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -11,6 +11,5 @@ dependencies = [
     "pyyaml>=6.0.0",
 ]
 
-[build-system]
-requires = ["setuptools>=61.0"]
-build-backend = "setuptools.build_meta"
+[tool.uv]
+package = false

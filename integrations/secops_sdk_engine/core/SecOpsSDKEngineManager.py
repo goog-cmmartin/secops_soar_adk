@@ -86,6 +86,7 @@ from engine.workflows.detection_tuning import (
 from engine.workflows.homepage_dashboard import SyncSecOpsHomepageDashboardWorkflow
 from engine.workflows.related_cases_by_entity import RelatedCasesByEntityWorkflow
 from engine.workflows.search_udm import SearchUDMWorkflow
+from engine.workflows.tina_closure_audit import SyncTinaClosureDashboardWorkflow
 
 logger_default = logging.getLogger("SecOpsSDKEngineManager")
 
@@ -328,6 +329,7 @@ class SecOpsSDKEngineManager:
         self.case_grouping_workflow = GroupCasesByEntityWorkflow(adapter=self.adapter)
         self.detection_tuning_workflow = AutonomousCaseDetectionTuningWorkflow(adapter=self.adapter)
         self.tuning_dashboard_workflow = SyncDetectionTuningDashboardWorkflow(adapter=self.adapter)
+        self.tina_closure_dashboard_workflow = SyncTinaClosureDashboardWorkflow(adapter=self.adapter)
         self.blast_radius_workflow = MapEntityBlastRadiusWorkflow(adapter=self.adapter)
         self.kill_chain_workflow = BuildKillChainTimelineWorkflow(adapter=self.adapter)
 
@@ -679,6 +681,33 @@ class SecOpsSDKEngineManager:
             dashboard_id=dashboard_id,
             lookback_days=lookback_days,
             top_rules_limit=top_rules_limit,
+        )
+
+    def sync_tina_closure_dashboard(
+        self,
+        dashboard_title: str = "TINA Coverage & Case Closure Accuracy",
+        dashboard_id: Optional[str] = None,
+        lookback_hours: float = 72.0,
+        environments: str = "*",
+        max_cases: int = 100,
+        emit_udm_events: bool = True,
+        udm_namespace: str = "cymbal-ops",
+        min_closed_ms: float = 0.0,
+        sync_dashboard: bool = True,
+        workers: int = 3,
+    ) -> Dict[str, Any]:
+        """Audits TINA coverage & closed-case verdict agreement, emits UDM events, and syncs Native Dashboard."""
+        return self.tina_closure_dashboard_workflow.execute(
+            dashboard_title=dashboard_title,
+            dashboard_id=dashboard_id,
+            lookback_hours=lookback_hours,
+            environments=environments,
+            max_cases=max_cases,
+            emit_udm_events=emit_udm_events,
+            udm_namespace=udm_namespace,
+            min_closed_ms=min_closed_ms,
+            sync_dashboard=sync_dashboard,
+            workers=workers,
         )
 
     def map_entity_blast_radius(
