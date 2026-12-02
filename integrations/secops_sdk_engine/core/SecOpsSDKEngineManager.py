@@ -789,6 +789,429 @@ class SecOpsSDKEngineManager:
             secops_ui_base_url=secops_ui_base_url,
         )
 
+    def tag_tina_triaged_cases(
+        self,
+        tag: str = "Triage Agent",
+        lookback_minutes: int = 60,
+        max_investigations: int = 50,
+        completed_only: bool = True,
+        verdicts: Optional[List[str]] = None,
+        tag_verdict_suffix: bool = False,
+        post_wall_comment: bool = False,
+        processed_keys: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """Polls Chronicle TINA investigations, resolves the corresponding SOAR Case IDs, and tags them."""
+        from datetime import datetime, timedelta, timezone
+        from engine.parsing import parse_timestamp
 
+        clean_tag = str(tag or "Triage Agent").strip() or "Triage Agent"
+        verdict_set = (
+            {v.strip().upper() for v in verdicts if v and v.strip()}
+            if verdicts
+            else set()
+        )
+        seen_keys = {str(k).strip() for k in (processed_keys or []) if str(k).strip()}
 
+        now_utc = datetime.now(timezone.utc)
+        cutoff_dt = (
+            now_utc - timedelta(minutes=max(1, int(lookback_minutes)))
+            if lookback_minutes and int(lookback_minutes) > 0
+            else None
+        )
 
+        # Fetch up to max_investigations from Chronicle TINA Investigations endpoint
+        raw_investigations: List[Dict[str, Any]] = []
+        page_token: Optional[str] = None
+        target_limit = max(1, min(500, int(max_investigations or 50)))
+
+        while len(raw_investigations) < target_limit:
+            batch_size = min(100, target_limit - len(raw_investigations))
+            res = self.adapter.list_investigations(
+                page_size=batch_size,
+                page_token=page_token,
+                order_by="start_time desc",
+            )
+            batch = res.get("investigations", []) if isinstance(res, dict) else []
+            if not batch:
+                break
+            raw_investigations.extend([item for item in batch if isinstance(item, dict)])
+            page_token = res.get("nextPageToken") if isinstance(res, dict) else None
+            if not page_token:
+                break
+
+        investigations_evaluated = 0
+        detections_processed = 0
+        cases_tagged_count = 0
+        skipped_already_processed = 0
+        skipped_outside_window = 0
+        skipped_incomplete = 0
+        skipped_verdict_mismatch = 0
+        error_count = 0
+
+        newly_processed_keys: List[str] = []
+        tagged_case_ids: List[str] = []
+        case_records: List[Dict[str, Any]] = []
+        tagged_in_this_run: set = set()
+
+        for inv in raw_investigations[:target_limit]:
+            investigations_evaluated += 1
+            inv_name = str(inv.get("name", "")).strip()
+            inv_id = inv_name.split("/")[-1] if inv_name else str(inv.get("id", "")).strip()
+            status = str(inv.get("status", "")).strip().upper()
+            verdict = str(inv.get("verdict", "")).strip().upper()
+            confidence = str(inv.get("confidence", "")).strip().upper()
+            summary_text = str(inv.get("summary", "")).strip()
+
+            # 1. Check lookback time window (publishTime / updateTime / timeRange.startTime)
+            inv_ts = (
+                parse_timestamp(inv.get("publishTime"))
+                or parse_timestamp(inv.get("updateTime"))
+                or parse_timestamp((inv.get("timeRange") or {}).get("startTime"))
+            )
+            if cutoff_dt and inv_ts and inv_ts < cutoff_dt:
+                skipped_outside_window += 1
+                continue
+
+            # 2. Check completion status
+            if completed_only and status and "COMPLETED" not in status:
+                skipped_incomplete += 1
+                continue
+
+            # 3. Check verdict filter
+            if verdict_set and verdict not in verdict_set:
+                skipped_verdict_mismatch += 1
+                continue
+
+            # 4. Check if investigation was already processed
+            if inv_id and inv_id in seen_keys:
+                skipped_already_processed += 1
+                continue
+
+            alert_ids = (inv.get("alerts") or {}).get("ids") or []
+            if not isinstance(alert_ids, list) or not alert_ids:
+                continue
+
+            inv_succeeded = False
+            for det_id in alert_ids:
+                det_id_str = str(det_id).strip()
+                if not det_id_str:
+                    continue
+                detections_processed += 1
+
+                try:
+                    alert_data = self.adapter.legacy_get_alert(det_id_str, include_detections=False)
+                    alert_obj = alert_data.get("alert") if isinstance(alert_data, dict) else None
+                    if not isinstance(alert_obj, dict) or not alert_obj.get("caseName"):
+                        self._log_info(
+                            f"Alert '{det_id_str}' (investigation '{inv_id}') has no SOAR caseName; skipping."
+                        )
+                        continue
+
+                    case_name = str(alert_obj["caseName"]).strip()
+                    rule_name = "N/A"
+                    alert_state = "N/A"
+                    detections_list = alert_obj.get("detection")
+                    if isinstance(detections_list, list) and detections_list:
+                        first_det = detections_list[0] if isinstance(detections_list[0], dict) else {}
+                        rule_name = str(first_det.get("ruleName", "N/A"))
+                        alert_state = str(first_det.get("alertState", "N/A"))
+
+                    case_details_resp = self.adapter.legacy_batch_get_cases(case_name)
+                    cases_list = (
+                        case_details_resp.get("cases")
+                        if isinstance(case_details_resp, dict)
+                        else None
+                    )
+                    if not isinstance(cases_list, list) or not cases_list:
+                        self._log_info(
+                            f"Could not resolve SOAR Case for caseName='{case_name}' (detection '{det_id_str}')."
+                        )
+                        continue
+
+                    soar_info = (
+                        cases_list[0].get("soarPlatformInfo")
+                        if isinstance(cases_list[0], dict)
+                        else {}
+                    ) or {}
+                    soar_case_id = str(soar_info.get("caseId", "")).strip()
+                    if not soar_case_id:
+                        self._log_info(
+                            f"Missing soarPlatformInfo.caseId for caseName='{case_name}' (detection '{det_id_str}')."
+                        )
+                        continue
+
+                    tags_applied: List[str] = []
+                    self.adapter.add_case_tag(soar_case_id, clean_tag)
+                    tags_applied.append(clean_tag)
+
+                    if tag_verdict_suffix and verdict and verdict not in ("N/A", "NONE", "VERDICT_UNSPECIFIED"):
+                        verdict_tag = f"{clean_tag}:{verdict}"
+                        self.adapter.add_case_tag(soar_case_id, verdict_tag)
+                        tags_applied.append(verdict_tag)
+
+                    if post_wall_comment and soar_case_id not in tagged_in_this_run:
+                        comment_body = (
+                            f"[SecOps TINA Agent Tagged Case]\n"
+                            f"- Investigation ID: {inv_id}\n"
+                            f"- Detection ID: {det_id_str}\n"
+                            f"- Rule Name: {rule_name}\n"
+                            f"- TINA Verdict: {verdict or 'N/A'} (Confidence: {confidence or 'N/A'})\n"
+                            f"- Tags Applied: {', '.join(tags_applied)}"
+                        )
+                        if summary_text:
+                            comment_body += f"\n- TINA Summary: {summary_text[:1000]}"
+                        try:
+                            self.adapter.create_case_comment(soar_case_id, comment_body)
+                        except Exception as c_exc:
+                            self._log_info(
+                                f"Tagged Case #{soar_case_id}, but Case Wall comment failed: {c_exc}"
+                            )
+
+                    if soar_case_id not in tagged_in_this_run:
+                        tagged_in_this_run.add(soar_case_id)
+                        tagged_case_ids.append(soar_case_id)
+                        cases_tagged_count += 1
+
+                    inv_succeeded = True
+                    case_records.append(
+                        {
+                            "case_id": soar_case_id,
+                            "case_name": case_name,
+                            "investigation_id": inv_id,
+                            "detection_id": det_id_str,
+                            "rule_name": rule_name,
+                            "alert_state": alert_state,
+                            "verdict": verdict or "N/A",
+                            "confidence": confidence or "N/A",
+                            "status": status or "N/A",
+                            "tags_applied": tags_applied,
+                        }
+                    )
+                except Exception as exc:
+                    error_count += 1
+                    self._log_error(
+                        f"Error processing detection '{det_id_str}' in investigation '{inv_id}': {exc}"
+                    )
+
+            if inv_succeeded and inv_id:
+                newly_processed_keys.append(inv_id)
+                seen_keys.add(inv_id)
+
+        return {
+            "tag": clean_tag,
+            "lookback_minutes": lookback_minutes,
+            "investigations_evaluated": investigations_evaluated,
+            "detections_processed": detections_processed,
+            "cases_tagged_count": cases_tagged_count,
+            "tagged_case_ids": tagged_case_ids,
+            "newly_processed_keys": newly_processed_keys,
+            "skipped_already_processed": skipped_already_processed,
+            "skipped_outside_window": skipped_outside_window,
+            "skipped_incomplete": skipped_incomplete,
+            "skipped_verdict_mismatch": skipped_verdict_mismatch,
+            "error_count": error_count,
+            "cases": case_records,
+        }
+
+    def tag_rema_remediation_cases(
+        self,
+        tag: str = "Remediation Agent",
+        lookback_minutes: int = 60,
+        max_plans: int = 50,
+        outcomes: Optional[List[str]] = None,
+        tag_outcome_suffix: bool = False,
+        include_remediation_actions: bool = True,
+        post_wall_comment: bool = False,
+        processed_keys: Optional[List[str]] = None,
+    ) -> Dict[str, Any]:
+        """Polls Chronicle Remediation Agent (REMA) plans, resolves their SOAR Case IDs, and tags them."""
+        from datetime import datetime, timedelta, timezone
+        from engine.parsing import parse_timestamp
+
+        clean_tag = str(tag or "Remediation Agent").strip() or "Remediation Agent"
+        if outcomes is None:
+            outcome_set = {"ACTIONS"}
+        else:
+            cleaned_outcomes = {o.strip().upper() for o in outcomes if o and o.strip()}
+            outcome_set = (
+                set()
+                if any(o in ("ALL", "*") for o in cleaned_outcomes)
+                else cleaned_outcomes
+            )
+
+        seen_keys = {str(k).strip() for k in (processed_keys or []) if str(k).strip()}
+
+        now_utc = datetime.now(timezone.utc)
+        cutoff_dt = (
+            now_utc - timedelta(minutes=max(1, int(lookback_minutes)))
+            if lookback_minutes and int(lookback_minutes) > 0
+            else None
+        )
+
+        raw_plans: List[Dict[str, Any]] = []
+        page_token: Optional[str] = None
+        target_limit = max(1, min(500, int(max_plans or 50)))
+
+        while len(raw_plans) < target_limit:
+            batch_size = min(100, target_limit - len(raw_plans))
+            res = self.adapter.list_remediation_plans(
+                page_size=batch_size,
+                page_token=page_token,
+                order_by="id desc",
+            )
+            batch = res.get("remediationPlans", []) if isinstance(res, dict) else []
+            if not batch:
+                break
+            raw_plans.extend([item for item in batch if isinstance(item, dict)])
+            page_token = res.get("nextPageToken") if isinstance(res, dict) else None
+            if not page_token:
+                break
+
+        plans_evaluated = 0
+        cases_tagged_count = 0
+        skipped_already_processed = 0
+        skipped_outside_window = 0
+        skipped_outcome_mismatch = 0
+        error_count = 0
+
+        newly_processed_keys: List[str] = []
+        tagged_case_ids: List[str] = []
+        plan_records: List[Dict[str, Any]] = []
+        tagged_in_this_run: set = set()
+
+        for plan in raw_plans[:target_limit]:
+            plans_evaluated += 1
+            plan_name = str(plan.get("name", "")).strip()
+            plan_id = plan_name.split("/")[-1] if plan_name else str(plan.get("id", "")).strip()
+            rema_key = f"rema:{plan_id}" if plan_id else ""
+
+            case_id_raw = plan.get("caseId")
+            soar_case_id = str(case_id_raw).strip() if case_id_raw is not None else ""
+            if not soar_case_id or soar_case_id == "0":
+                continue
+
+            state = str(plan.get("state", "")).strip().upper()
+            plan_meta = plan.get("planMetadata") if isinstance(plan.get("planMetadata"), dict) else {}
+            outcome = str(plan_meta.get("outcome", "")).strip().upper()
+            use_case = str(plan.get("agentClassifiedUseCase", "")).strip()
+            alert_name = str(plan.get("alertName", "")).strip()
+            siem_alert_id = str(plan.get("siemAlertId") or plan.get("alertId") or "").strip()
+            planning_summary = str(
+                plan.get("statusDetails")
+                or ((plan.get("planData") or {}).get("planning_summary") if isinstance(plan.get("planData"), dict) else "")
+                or ""
+            ).strip()
+
+            # 1. Check lookback time window (createTime / updateTime)
+            plan_ts = (
+                parse_timestamp(plan.get("createTime"))
+                or parse_timestamp(plan.get("updateTime"))
+            )
+            if cutoff_dt and plan_ts and plan_ts < cutoff_dt:
+                skipped_outside_window += 1
+                continue
+
+            # 2. Check outcome filter (default: only 'ACTIONS')
+            if outcome_set and outcome not in outcome_set:
+                skipped_outcome_mismatch += 1
+                continue
+
+            # 3. Check if already processed
+            if rema_key and (rema_key in seen_keys or plan_id in seen_keys):
+                skipped_already_processed += 1
+                continue
+
+            try:
+                actions_summary: List[str] = []
+                if include_remediation_actions and plan_id and outcome == "ACTIONS":
+                    try:
+                        acts_resp = self.adapter.list_remediation_actions(plan_id, page_size=100)
+                        acts_list = (
+                            acts_resp.get("remediationActions", [])
+                            if isinstance(acts_resp, dict)
+                            else []
+                        )
+                        for act in acts_list:
+                            if isinstance(act, dict):
+                                integ = str(act.get("integrationId", "")).strip()
+                                disp = str(act.get("displayName", "")).strip()
+                                if integ and disp:
+                                    actions_summary.append(f"{integ}:{disp}")
+                                elif disp:
+                                    actions_summary.append(disp)
+                    except Exception as act_exc:
+                        self._log_info(
+                            f"Could not fetch remediationActions for plan '{plan_id}': {act_exc}"
+                        )
+
+                tags_applied: List[str] = []
+                self.adapter.add_case_tag(soar_case_id, clean_tag)
+                tags_applied.append(clean_tag)
+
+                if tag_outcome_suffix and outcome:
+                    suffix_tag = f"{clean_tag}:{outcome}"
+                    self.adapter.add_case_tag(soar_case_id, suffix_tag)
+                    tags_applied.append(suffix_tag)
+
+                if post_wall_comment and soar_case_id not in tagged_in_this_run:
+                    comment_lines = [
+                        "[SecOps Remediation Agent (REMA) Tagged Case]",
+                        f"- Remediation Plan ID: {plan_id}",
+                        f"- Alert Name: {alert_name or 'N/A'} ({siem_alert_id or 'N/A'})",
+                        f"- Classified Use Case: {use_case or 'N/A'}",
+                        f"- Plan Outcome: {outcome or 'N/A'} ({state or 'N/A'})",
+                        f"- Tags Applied: {', '.join(tags_applied)}",
+                    ]
+                    if actions_summary:
+                        comment_lines.append(f"- Proposed Actions ({len(actions_summary)}): {', '.join(actions_summary)}")
+                    if planning_summary:
+                        comment_lines.append(f"- Planning Summary: {planning_summary[:1000]}")
+                    try:
+                        self.adapter.create_case_comment(soar_case_id, "\n".join(comment_lines))
+                    except Exception as c_exc:
+                        self._log_info(
+                            f"Tagged Case #{soar_case_id}, but REMA Case Wall comment failed: {c_exc}"
+                        )
+
+                if soar_case_id not in tagged_in_this_run:
+                    tagged_in_this_run.add(soar_case_id)
+                    tagged_case_ids.append(soar_case_id)
+                    cases_tagged_count += 1
+
+                if rema_key:
+                    newly_processed_keys.append(rema_key)
+                    seen_keys.add(rema_key)
+
+                plan_records.append(
+                    {
+                        "case_id": soar_case_id,
+                        "plan_id": plan_id,
+                        "alert_name": alert_name,
+                        "siem_alert_id": siem_alert_id,
+                        "state": state,
+                        "outcome": outcome,
+                        "use_case": use_case,
+                        "actions_count": len(actions_summary),
+                        "actions": actions_summary,
+                        "tags_applied": tags_applied,
+                    }
+                )
+            except Exception as exc:
+                error_count += 1
+                self._log_error(
+                    f"Error tagging Case #{soar_case_id} for REMA plan '{plan_id}': {exc}"
+                )
+
+        return {
+            "tag": clean_tag,
+            "lookback_minutes": lookback_minutes,
+            "plans_evaluated": plans_evaluated,
+            "cases_tagged_count": cases_tagged_count,
+            "tagged_case_ids": tagged_case_ids,
+            "newly_processed_keys": newly_processed_keys,
+            "skipped_already_processed": skipped_already_processed,
+            "skipped_outside_window": skipped_outside_window,
+            "skipped_outcome_mismatch": skipped_outcome_mismatch,
+            "error_count": error_count,
+            "plans": plan_records,
+        }

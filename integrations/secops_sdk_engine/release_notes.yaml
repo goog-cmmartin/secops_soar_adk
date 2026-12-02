@@ -1,3 +1,12 @@
+- description: "Added Tag TINA Triaged Cases Job (with integrated Gemini Remediation Agent / REMA support) to poll TINA investigations and REMA remediation plans, resolve SOAR Case IDs via legacy:legacyGetAlert and legacy:legacyBatchGetCases, and apply customizable case tags, verdict/outcome suffix tags, and optional Case Wall summaries."
+  version: 7.9
+  item_name: "SecOpsSDKEngine"
+  item_type: "Integration"
+  new: true
+  deprecated: false
+  regressive: false
+  removed: false
+  publish_time: "2026-12-02"
 - description: "Hardened ContextAgentReadinessWorkflow (Sync Context Agent Active Integrations Job) with 429/503/timeout retry backoff on :executeTest, 2-worker default throttling, and fail-safe preservation so transient TEST_ERRORs never disable an already-enabled integration."
   version: 7.8
   item_name: "SecOpsSDKEngine"

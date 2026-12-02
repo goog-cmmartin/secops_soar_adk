@@ -294,6 +294,116 @@ class TestSecOpsSDKEngineManager(unittest.TestCase):
                 use_project_number=True,
             )
 
+    def test_tag_tina_triaged_cases(self):
+        from unittest.mock import MagicMock
+
+        manager = SecOpsSDKEngineManager(
+            customer_id="00000000-0000-0000-0000-000000000000",
+            project_id="your-gcp-project-id",
+            region="us",
+        )
+        manager.adapter = MagicMock()
+        manager.adapter.list_investigations.return_value = {
+            "investigations": [
+                {
+                    "name": "projects/123/locations/us/instances/000/investigations/inv-111",
+                    "status": "STATUS_COMPLETED_SUCCESS",
+                    "verdict": "TRUE_POSITIVE",
+                    "confidence": "HIGH",
+                    "summary": "Suspicious SSH port forwarding activity detected.",
+                    "alerts": {"ids": ["de_alert_001"]},
+                }
+            ]
+        }
+        manager.adapter.legacy_get_alert.return_value = {
+            "alert": {
+                "caseName": "case-guid-001",
+                "detection": [{"ruleName": "SSH Port Forwarding", "alertState": "ALERTING"}],
+            }
+        }
+        manager.adapter.legacy_batch_get_cases.return_value = {
+            "cases": [{"soarPlatformInfo": {"caseId": "110082"}}]
+        }
+
+        res = manager.tag_tina_triaged_cases(
+            tag="Triage Agent",
+            lookback_minutes=0,
+            max_investigations=10,
+            completed_only=True,
+            tag_verdict_suffix=True,
+            post_wall_comment=True,
+        )
+
+        self.assertEqual(res["investigations_evaluated"], 1)
+        self.assertEqual(res["detections_processed"], 1)
+        self.assertEqual(res["cases_tagged_count"], 1)
+        self.assertEqual(res["tagged_case_ids"], ["110082"])
+        self.assertEqual(res["newly_processed_keys"], ["inv-111"])
+        self.assertEqual(res["cases"][0]["tags_applied"], ["Triage Agent", "Triage Agent:TRUE_POSITIVE"])
+        manager.adapter.add_case_tag.assert_any_call("110082", "Triage Agent")
+        manager.adapter.add_case_tag.assert_any_call("110082", "Triage Agent:TRUE_POSITIVE")
+        manager.adapter.create_case_comment.assert_called_once()
+
+    def test_tag_rema_remediation_cases(self):
+        from unittest.mock import MagicMock
+
+        manager = SecOpsSDKEngineManager(
+            customer_id="00000000-0000-0000-0000-000000000000",
+            project_id="your-gcp-project-id",
+            region="us",
+        )
+        manager.adapter = MagicMock()
+        manager.adapter.list_remediation_plans.return_value = {
+            "remediationPlans": [
+                {
+                    "name": "projects/123/locations/us/instances/000/remediationPlans/1512",
+                    "caseId": 110083,
+                    "alertName": "PROMPTFLUX_COMPOSITE_THINKING_ROBOT",
+                    "siemAlertId": "de_af36bcb5-4378-db59-fc07-5667dd513167",
+                    "state": "REMEDIATION_PLAN_STATE_SUGGESTED",
+                    "agentClassifiedUseCase": "Active Malicious Process Running in Memory",
+                    "statusDetails": "Planned multi-layered remediation.",
+                    "planMetadata": {"outcome": "ACTIONS"},
+                    "createTime": "2026-11-25T01:33:09.652Z",
+                },
+                {
+                    "name": "projects/123/locations/us/instances/000/remediationPlans/1505",
+                    "caseId": 110078,
+                    "state": "REMEDIATION_PLAN_STATE_SUGGESTED",
+                    "agentClassifiedUseCase": "Other",
+                    "planMetadata": {"outcome": "UNSUPPORTED_USE_CASE"},
+                    "createTime": "2026-11-24T22:57:00.512Z",
+                },
+            ]
+        }
+        manager.adapter.list_remediation_actions.return_value = {
+            "remediationActions": [
+                {"integrationId": "CrowdStrikeFalcon", "displayName": "Contain Endpoint"},
+                {"integrationId": "GoogleCloudCompute", "displayName": "Add IP To Firewall Rule"},
+            ]
+        }
+
+        res = manager.tag_rema_remediation_cases(
+            tag="Remediation Agent",
+            lookback_minutes=0,
+            max_plans=10,
+            outcomes=["ACTIONS"],
+            tag_outcome_suffix=True,
+            include_remediation_actions=True,
+            post_wall_comment=True,
+        )
+
+        self.assertEqual(res["plans_evaluated"], 2)
+        self.assertEqual(res["cases_tagged_count"], 1)
+        self.assertEqual(res["skipped_outcome_mismatch"], 1)
+        self.assertEqual(res["tagged_case_ids"], ["110083"])
+        self.assertEqual(res["newly_processed_keys"], ["rema:1512"])
+        self.assertEqual(res["plans"][0]["actions_count"], 2)
+        self.assertEqual(res["plans"][0]["tags_applied"], ["Remediation Agent", "Remediation Agent:ACTIONS"])
+        manager.adapter.add_case_tag.assert_any_call("110083", "Remediation Agent")
+        manager.adapter.add_case_tag.assert_any_call("110083", "Remediation Agent:ACTIONS")
+        manager.adapter.create_case_comment.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1467,12 +1467,42 @@ class GoogleSecOpsAdapter:
             raise RuntimeError(f"Failed to detach evidence from case {case_id}: invalid provider response.")
         return res
 
+    def legacy_get_alert(
+        self, alert_id: str, include_detections: bool = False
+    ) -> Dict[str, Any]:
+        """Retrieves legacy Chronicle alert details (including caseName and ruleName) by detection/alert ID."""
+        clean_id = self._validate_segment(alert_id, "alert_id")
+        proj = self.project_number or self.project_id
+        path = f"/v1alpha/projects/{proj}/locations/{self.location}/instances/{self.customer_id}/legacy:legacyGetAlert"
+        params = {
+            "alertId": clean_id,
+            "includeDetections": "true" if include_detections else "false",
+        }
+        res = self._request("GET", path, params=params)
+        return res if isinstance(res, dict) else {}
+
+    def legacy_batch_get_cases(
+        self, case_names: Union[str, List[str]]
+    ) -> Dict[str, Any]:
+        """Resolves Chronicle alert caseName GUID(s) to SOAR case metadata (including soarPlatformInfo.caseId)."""
+        proj = self.project_number or self.project_id
+        path = f"/v1alpha/projects/{proj}/locations/{self.location}/instances/{self.customer_id}/legacy:legacyBatchGetCases"
+        names_param = (
+            case_names
+            if isinstance(case_names, str)
+            else [str(n).strip() for n in case_names if str(n).strip()]
+        )
+        params = {"names": names_param}
+        res = self._request("GET", path, params=params)
+        return res if isinstance(res, dict) else {}
+
     def list_remediation_plans(
         self,
         case_id: Optional[Union[str, int]] = None,
         filter: Optional[str] = None,
         page_size: Optional[int] = None,
         page_token: Optional[str] = None,
+        order_by: Optional[str] = None,
     ) -> Dict[str, Any]:
         """Lists AI-generated agentic response / remediation plans for cases or alerts.
 
@@ -1481,6 +1511,7 @@ class GoogleSecOpsAdapter:
             filter: Optional Chronicle filter expression (e.g. 'caseId = 108188').
             page_size: Optional max number of results per page.
             page_token: Optional pagination page token.
+            order_by: Optional sort expression (e.g. 'id desc').
 
         Returns:
             Dict containing 'remediationPlans' list and 'totalSize'.
@@ -1499,6 +1530,8 @@ class GoogleSecOpsAdapter:
             params["pageSize"] = int(page_size)
         if page_token is not None:
             params["pageToken"] = str(page_token)
+        if order_by:
+            params["orderBy"] = str(order_by)
         res = self._request("GET", path, params=params)
         if not isinstance(res, dict):
             raise RuntimeError(f"Failed to list remediation plans: invalid response {type(res)}.")

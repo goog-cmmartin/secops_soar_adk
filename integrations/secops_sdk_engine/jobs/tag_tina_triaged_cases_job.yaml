@@ -1,0 +1,70 @@
+creator: Admin
+description: Periodically polls Google SecOps Gemini Triage & Investigation Agent (TINA) investigations and Remediation Agent (REMA) remediation plans, resolves the associated SOAR Case IDs, and automatically tags the cases (with optional verdict/outcome suffix tags and Case Wall summary comments).
+integration: SecOpsSDKEngine
+name: Tag TINA Triaged Cases Job
+parameters:
+  - default_value: true
+    description: Enable automated tagging of SOAR cases where the Gemini Triage & Investigation Agent (TINA) has run.
+    is_mandatory: false
+    name: Enable TINA Tagging
+    type: boolean
+  - default_value: 'Triage Agent'
+    description: The tag to apply to SOAR cases where the SecOps TINA (Triage & Investigation Agent) has run.
+    is_mandatory: true
+    name: Case Tag
+    type: string
+  - default_value: true
+    description: Enable automated tagging of SOAR cases where the Gemini Remediation Agent (REMA) has generated a remediation plan.
+    is_mandatory: false
+    name: Enable REMA Tagging
+    type: boolean
+  - default_value: 'Remediation Agent'
+    description: The tag to apply to SOAR cases where the SecOps Remediation Agent (REMA) has generated a remediation plan.
+    is_mandatory: false
+    name: REMA Case Tag
+    type: string
+  - default_value: 'ACTIONS'
+    description: Comma-separated filter of REMA plan outcomes to tag (default 'ACTIONS' only tags actionable plans and skips UNSUPPORTED_USE_CASE; set to 'ALL' to tag all REMA evaluations).
+    is_mandatory: false
+    name: REMA Outcome Filter
+    type: string
+  - default_value: false
+    description: When enabled, also applies a second tag combining REMA Case Tag and the REMA plan outcome (e.g. Remediation Agent:ACTIONS).
+    is_mandatory: false
+    name: Tag REMA Outcome Suffix
+    type: boolean
+  - default_value: '60'
+    description: Lookback time window in minutes for recent TINA investigations and REMA remediation plans (set to 0 to evaluate up to Max Investigations Per Run regardless of time).
+    is_mandatory: false
+    name: Lookback Minutes
+    type: string
+  - default_value: '50'
+    description: Maximum number of recent TINA investigations and REMA remediation plans to inspect per job run (1-500).
+    is_mandatory: false
+    name: Max Investigations Per Run
+    type: string
+  - default_value: true
+    description: Only tag TINA cases once the TINA investigation has reached a completed status (STATUS_COMPLETED_SUCCESS).
+    is_mandatory: false
+    name: Completed Investigations Only
+    type: boolean
+  - default_value: ''
+    description: Optional comma-separated filter of TINA verdicts to tag (e.g. TRUE_POSITIVE,FALSE_POSITIVE,SUSPICIOUS). Leave blank to tag all verdicts.
+    is_mandatory: false
+    name: Verdict Filter
+    type: string
+  - default_value: false
+    description: When enabled, also applies a second tag combining Case Tag and the TINA verdict (e.g. Triage Agent:TRUE_POSITIVE or Triage Agent:FALSE_POSITIVE).
+    is_mandatory: false
+    name: Tag Verdict Suffix
+    type: boolean
+  - default_value: false
+    description: When enabled, posts a Case Wall comment summarizing the TINA Investigation or REMA Remediation Plan details when tagging a case.
+    is_mandatory: false
+    name: Post Case Wall Comment
+    type: boolean
+  - default_value: false
+    description: If false (default), remembers previously tagged TINA Investigation IDs and REMA Plan IDs in SOAR job context so each item is only processed once.
+    is_mandatory: false
+    name: Force Re-Tag Processed Cases
+    type: boolean
