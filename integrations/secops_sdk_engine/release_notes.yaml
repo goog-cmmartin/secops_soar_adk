@@ -1,3 +1,12 @@
+- description: "Added Sync Context Agent Active Integrations Job (ContextAgentReadinessWorkflow) and adapter methods for integrations/-/actions, integrations/-/integrationInstances, :executeTest live connectivity ping, and moduleSettings/ContextAgent/properties:batchUpdate so the Context & Response Agent only invokes verified healthy integrations."
+  version: 7.7
+  item_name: "SecOpsSDKEngine"
+  item_type: "Integration"
+  new: true
+  deprecated: false
+  regressive: false
+  removed: false
+  publish_time: "2026-12-02"
 - description: "Added Sync TINA Case Closure Dashboard Job (SyncTinaClosureDashboardWorkflow) to audit alert-level and case-level Gemini TINA investigation coverage and verdict agreement against final CASE_CLOSED reasons, emit structured UDM audit events (TINA_CASE_CLOSURE_AUDIT) with incremental watermarking, and maintain the TINA Coverage & Case Closure Accuracy Native Dashboard."
   version: 7.6
   item_name: "SecOpsSDKEngine"

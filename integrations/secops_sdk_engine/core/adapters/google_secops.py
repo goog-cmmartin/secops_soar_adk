@@ -4231,6 +4231,95 @@ class GoogleSecOpsAdapter:
             params["pageToken"] = page_token
         return self._request("GET", url, params=params)
 
+    # ------------------------------------------------------------------
+    # Context & Response Agent + Integration Instance Readiness
+    # ------------------------------------------------------------------
+
+    def list_all_integration_actions(
+        self,
+        page_size: int = 1000,
+        page_token: Optional[str] = None,
+        fields: Optional[str] = (
+            "actions.name,actions.displayName,actions.integration,"
+            "actions.aiCategories,actions.description,actions.custom,nextPageToken"
+        ),
+    ) -> Dict[str, Any]:
+        """Lists all integration actions (including aiCategories) across all installed integrations."""
+        path = (
+            f"/v1alpha/projects/{self.project_number}/locations/{self.location}"
+            f"/instances/{self.customer_id}/integrations/-/actions"
+        )
+        params: Dict[str, Any] = {"pageSize": int(page_size)}
+        if fields:
+            params["fields"] = fields
+        if page_token:
+            params["pageToken"] = page_token
+        return self._request("GET", path, params=params)
+
+    def list_all_integration_instances(
+        self,
+        page_size: int = 1000,
+        page_token: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Lists all configured and unconfigured integration instances across all integrations."""
+        path = (
+            f"/v1alpha/projects/{self.project_number}/locations/{self.location}"
+            f"/instances/{self.customer_id}/integrations/-/integrationInstances"
+        )
+        params: Dict[str, Any] = {"pageSize": int(page_size)}
+        if page_token:
+            params["pageToken"] = page_token
+        return self._request("GET", path, params=params)
+
+    def test_integration_instance(self, integration: str, instance_id: str) -> Dict[str, Any]:
+        """Executes a live connectivity test ('ping') on a specific integration instance."""
+        integ_enc = urllib.parse.quote(str(integration), safe="")
+        iid_enc = urllib.parse.quote(str(instance_id), safe="")
+        path = (
+            f"/v1alpha/projects/{self.project_number}/locations/{self.location}"
+            f"/instances/{self.customer_id}/integrations/{integ_enc}"
+            f"/integrationInstances/{iid_enc}:executeTest"
+        )
+        return self._request("POST", path, body={})
+
+    def list_soar_environments(
+        self,
+        page_size: int = 1000,
+        page_token: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Lists SOAR environments (displayName) on the tenant."""
+        path = (
+            f"/v1alpha/projects/{self.project_number}/locations/{self.location}"
+            f"/instances/{self.customer_id}/environments"
+        )
+        params: Dict[str, Any] = {
+            "fields": "environments.displayName,totalSize,nextPageToken",
+            "pageSize": int(page_size),
+        }
+        if page_token:
+            params["pageToken"] = page_token
+        return self._request("GET", path, params=params)
+
+    def get_context_agent_settings(self) -> Dict[str, Any]:
+        """Fetches moduleSettings/ContextAgent/properties (Enabled, EnvironmentsConfigJson, etc.)."""
+        path = (
+            f"/v1alpha/projects/{self.project_number}/locations/{self.location}"
+            f"/instances/{self.customer_id}/moduleSettings/ContextAgent/properties"
+        )
+        return self._request("GET", path)
+
+    def update_context_agent_settings(self, properties: List[Dict[str, str]]) -> Dict[str, Any]:
+        """Batch-updates moduleSettings/ContextAgent/properties via properties:batchUpdate."""
+        path = (
+            f"/v1alpha/projects/{self.project_number}/locations/{self.location}"
+            f"/instances/{self.customer_id}/moduleSettings/ContextAgent/properties:batchUpdate"
+        )
+        requests_payload = [
+            {"moduleSettingsProperty": {"name": str(p["name"]), "value": str(p["value"])}}
+            for p in properties
+        ]
+        return self._request("POST", path, body={"requests": requests_payload})
+
 
 
 

@@ -78,6 +78,7 @@ from engine.workflows.case_evidence import AttachCaseEvidenceWorkflow, DetachCas
 from engine.workflows.case_grouping import GroupCasesByEntityWorkflow
 from engine.workflows.case_investigation import InvestigateCaseWorkflow
 from engine.workflows.case_list import ListCasesWorkflow
+from engine.workflows.context_agent_readiness import ContextAgentReadinessWorkflow
 from engine.workflows.correlate_silent_detections import CorrelateSilentDetectionsWorkflow
 from engine.workflows.detection_tuning import (
     AutonomousCaseDetectionTuningWorkflow,
@@ -330,6 +331,7 @@ class SecOpsSDKEngineManager:
         self.detection_tuning_workflow = AutonomousCaseDetectionTuningWorkflow(adapter=self.adapter)
         self.tuning_dashboard_workflow = SyncDetectionTuningDashboardWorkflow(adapter=self.adapter)
         self.tina_closure_dashboard_workflow = SyncTinaClosureDashboardWorkflow(adapter=self.adapter)
+        self.context_agent_readiness_workflow = ContextAgentReadinessWorkflow(adapter=self.adapter)
         self.blast_radius_workflow = MapEntityBlastRadiusWorkflow(adapter=self.adapter)
         self.kill_chain_workflow = BuildKillChainTimelineWorkflow(adapter=self.adapter)
 
@@ -707,6 +709,25 @@ class SecOpsSDKEngineManager:
             udm_namespace=udm_namespace,
             min_closed_ms=min_closed_ms,
             sync_dashboard=sync_dashboard,
+            workers=workers,
+        )
+
+    def sync_context_agent_readiness(
+        self,
+        environments: str = "*",
+        apply: bool = False,
+        ai_only: bool = True,
+        enable_remediation_for_healthy: bool = True,
+        include_system_default: bool = True,
+        workers: int = 4,
+    ) -> Dict[str, Any]:
+        """Tests all configured SOAR integration instances via :executeTest and optionally gates ContextAgent."""
+        return self.context_agent_readiness_workflow.execute(
+            environments=environments,
+            apply=apply,
+            ai_only=ai_only,
+            enable_remediation_for_healthy=enable_remediation_for_healthy,
+            include_system_default=include_system_default,
             workers=workers,
         )
 

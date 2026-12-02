@@ -1,0 +1,25 @@
+creator: Christopher Martin
+description: Tests configured SOAR integration instances via live connectivity ping (:executeTest), identifies genuinely healthy vs. failing/unconfigured integrations, and optionally updates Context & Response Agent EnvironmentsConfigJson so the agent only invokes active, working integrations.
+integration: SecOpsSDKEngine
+name: Sync Context Agent Active Integrations Job
+parameters:
+  - default_value: 'Cymbal,Cymbal Fintech,Cymbal Bank,Cymbal Group HQ,Cymbal Labs'
+    description: Comma-separated SOAR environments to manage in ContextAgent EnvironmentsConfigJson (use '*' for all environments).
+    is_mandatory: false
+    name: Environments
+    type: string
+  - default_value: 'false'
+    description: When true, applies the verified healthy-only configuration to moduleSettings/ContextAgent/properties. When false, runs in dry-run audit mode.
+    is_mandatory: false
+    name: Apply Changes
+    type: boolean
+  - default_value: 'true'
+    description: Limit gating to integrations exposing AI-categorized actions (Enrichment/Remediation) plus any already present in EnvironmentsConfigJson.
+    is_mandatory: false
+    name: AI Integrations Only
+    type: boolean
+  - default_value: 'true'
+    description: Enable remediationExecutionEnable for verified healthy integrations that expose Remediation actions.
+    is_mandatory: false
+    name: Enable Remediation For Healthy
+    type: boolean
