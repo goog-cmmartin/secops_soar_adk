@@ -23,6 +23,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 import json
 import logging
+import time
 from typing import Any, Dict, List, Optional, Set
 
 from adapters.google_secops import GoogleSecOpsAdapter
@@ -121,20 +122,27 @@ class ContextAgentReadinessWorkflow:
         if not configured:
             return row
 
-        try:
-            res = self.adapter.test_integration_instance(integ, iid)
-            ok = bool(res.get("successful")) if isinstance(res, dict) else False
-            msg = str((res.get("message") if isinstance(res, dict) else "") or "").strip().replace("\n", " ")[:220]
-            if ok:
-                row["status"] = "ACTIVE_HEALTHY"
-            elif "ping action is not implemented" in msg.lower():
-                row["status"] = "NO_PING_ACTION"
-            else:
-                row["status"] = "CONFIGURED_FAILING"
-            row["message"] = msg
-        except Exception as exc:
-            row["status"] = "TEST_ERROR"
-            row["message"] = str(exc).replace("\n", " ")[:220]
+        for attempt in range(4):
+            try:
+                res = self.adapter.test_integration_instance(integ, iid)
+                ok = bool(res.get("successful")) if isinstance(res, dict) else False
+                msg = str((res.get("message") if isinstance(res, dict) else "") or "").strip().replace("\n", " ")[:220]
+                if ok:
+                    row["status"] = "ACTIVE_HEALTHY"
+                elif "ping action is not implemented" in msg.lower():
+                    row["status"] = "NO_PING_ACTION"
+                else:
+                    row["status"] = "CONFIGURED_FAILING"
+                row["message"] = msg
+                return row
+            except Exception as exc:
+                err_s = str(exc).replace("\n", " ")
+                if any(k in err_s for k in ("429", "RESOURCE_EXHAUSTED", "500", "502", "503", "timed out")) and attempt < 3:
+                    time.sleep(2.0 * (2 ** attempt))
+                    continue
+                row["status"] = "TEST_ERROR"
+                row["message"] = err_s[:220]
+                return row
         return row
 
     @staticmethod
@@ -197,9 +205,12 @@ class ContextAgentReadinessWorkflow:
 
         status_counts = Counter(r["status"] for r in tested)
         healthy_by_integ: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
+        test_error_by_integ: Dict[str, List[Dict[str, Any]]] = defaultdict(list)
         for r in tested:
             if r["status"] == "ACTIVE_HEALTHY":
                 healthy_by_integ[r["integration"]].append(r)
+            elif r["status"] == "TEST_ERROR":
+                test_error_by_integ[r["integration"]].append(r)
 
         # Determine which integrations to include in EnvironmentsConfigJson
         managed_integrations: Set[str] = set(current_env_cfg.keys())
@@ -215,17 +226,21 @@ class ContextAgentReadinessWorkflow:
         changes: List[Dict[str, Any]] = []
         enabled_integrations: List[str] = []
         disabled_integrations: List[str] = []
+        preserved_on_test_error: List[str] = []
 
         for ig in sorted(managed_integrations):
             ai_cats = actions_map.get(ig, {}).get("ai_categories", [])
             has_remediation = "Remediation" in ai_cats
             ig_healthy = healthy_by_integ.get(ig, [])
+            ig_errors = test_error_by_integ.get(ig, [])
             if ig not in proposed_env_cfg:
                 proposed_env_cfg[ig] = {}
 
             any_enabled_for_ig = False
+            any_preserved_for_ig = False
             for env in target_envs:
                 chosen = self._pick_healthy_instance(ig_healthy, env, include_system_default)
+                prev_entry = proposed_env_cfg[ig].get(env)
                 if chosen is not None:
                     any_enabled_for_ig = True
                     desired_entry = {
@@ -234,6 +249,11 @@ class ContextAgentReadinessWorkflow:
                         "executionEnable": True,
                         "remediationExecutionEnable": bool(has_remediation and enable_remediation_for_healthy),
                     }
+                elif ig_errors and prev_entry and prev_entry.get("executionEnable"):
+                    # Fail-safe: never disable an already-enabled integration on a transient TEST_ERROR
+                    any_enabled_for_ig = True
+                    any_preserved_for_ig = True
+                    desired_entry = prev_entry
                 else:
                     desired_entry = {
                         "selectedInstance": None,
@@ -242,7 +262,6 @@ class ContextAgentReadinessWorkflow:
                         "remediationExecutionEnable": False,
                     }
 
-                prev_entry = proposed_env_cfg[ig].get(env)
                 if prev_entry != desired_entry:
                     changes.append(
                         {
@@ -255,6 +274,8 @@ class ContextAgentReadinessWorkflow:
                     )
                 proposed_env_cfg[ig][env] = desired_entry
 
+            if any_preserved_for_ig:
+                preserved_on_test_error.append(ig)
             if any_enabled_for_ig:
                 enabled_integrations.append(ig)
             else:
@@ -283,6 +304,7 @@ class ContextAgentReadinessWorkflow:
             "managed_integrations_count": len(managed_integrations),
             "enabled_integrations": enabled_integrations,
             "disabled_integrations": disabled_integrations,
+            "preserved_on_test_error": preserved_on_test_error,
             "changes_count": len(changes),
             "changes_sample": changes[:25],
             "instances": tested,

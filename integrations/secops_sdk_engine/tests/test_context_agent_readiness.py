@@ -67,3 +67,30 @@ def test_readiness_gating_dry_run_and_apply():
     assert cfg["GoogleChronicle"]["Cymbal Bank"]["selectedInstance"] == "gc-1"
     assert cfg["CrowdStrikeFalcon"]["Cymbal Bank"]["executionEnable"] is False
     assert cfg["CrowdStrikeFalcon"]["Demoverse"]["executionEnable"] is True  # untouched!
+
+
+def test_transient_test_error_preserves_enabled_integration():
+    adapter = MagicMock()
+    adapter.list_all_integration_actions.return_value = {
+        "actions": [{"integration": "GoogleChronicle", "displayName": "Enrich", "aiCategories": ["Enrichment"]}]
+    }
+    adapter.list_all_integration_instances.return_value = {
+        "integrationInstances": [
+            {"integrationIdentifier": "GoogleChronicle", "identifier": "gc-1", "displayName": "GC_1", "environment": "*", "configured": True, "systemDefault": False},
+        ]
+    }
+    adapter.list_soar_environments.return_value = {"environments": [{"displayName": "Cymbal Bank"}]}
+    adapter.get_context_agent_settings.return_value = {
+        "moduleSettingsProperties": [
+            {"displayName": "Enabled", "value": "true"},
+            {"displayName": "EnvironmentsConfigJson", "value": json.dumps({"GoogleChronicle": {"Cymbal Bank": {"selectedInstance": "gc-1", "automaticSelection": False, "executionEnable": True, "remediationExecutionEnable": False}}})},
+        ]
+    }
+    adapter.test_integration_instance.side_effect = RuntimeError("transient network error")
+
+    wf = ContextAgentReadinessWorkflow(adapter)
+    res = wf.execute(environments="Cymbal Bank", apply=True, workers=1)
+    assert res["status"] == "NO_CHANGES"
+    assert res["preserved_on_test_error"] == ["GoogleChronicle"]
+    assert res["enabled_integrations"] == ["GoogleChronicle"]
+    adapter.update_context_agent_settings.assert_not_called()

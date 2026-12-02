@@ -1,3 +1,12 @@
+- description: "Hardened ContextAgentReadinessWorkflow (Sync Context Agent Active Integrations Job) with 429/503/timeout retry backoff on :executeTest, 2-worker default throttling, and fail-safe preservation so transient TEST_ERRORs never disable an already-enabled integration."
+  version: 7.8
+  item_name: "SecOpsSDKEngine"
+  item_type: "Integration"
+  new: false
+  deprecated: false
+  regressive: false
+  removed: false
+  publish_time: "2026-12-02"
 - description: "Added Sync Context Agent Active Integrations Job (ContextAgentReadinessWorkflow) and adapter methods for integrations/-/actions, integrations/-/integrationInstances, :executeTest live connectivity ping, and moduleSettings/ContextAgent/properties:batchUpdate so the Context & Response Agent only invokes verified healthy integrations."
   version: 7.7
   item_name: "SecOpsSDKEngine"

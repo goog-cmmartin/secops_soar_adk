@@ -91,7 +91,7 @@ def main():
             ai_only=ai_only,
             enable_remediation_for_healthy=enable_remediation,
             include_system_default=True,
-            workers=4,
+            workers=2,
         )
 
         logger.info(
