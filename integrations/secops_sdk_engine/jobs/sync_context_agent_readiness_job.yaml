@@ -3,8 +3,8 @@ description: Tests configured SOAR integration instances via live connectivity p
 integration: SecOpsSDKEngine
 name: Sync Context Agent Active Integrations Job
 parameters:
-  - default_value: 'Cymbal,Cymbal Fintech,Cymbal Bank,Cymbal Group HQ,Cymbal Labs'
-    description: Comma-separated SOAR environments to manage in ContextAgent EnvironmentsConfigJson (use '*' for all environments).
+  - default_value: '*'
+    description: Comma-separated SOAR environments to manage in ContextAgent EnvironmentsConfigJson (use '*' for all environments, including Default Environment).
     is_mandatory: false
     name: Environments
     type: string
